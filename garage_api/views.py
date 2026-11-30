@@ -1,115 +1,41 @@
-from django.http import Http404
-from rest_framework import status
-from rest_framework.decorators import api_view
-from rest_framework.exceptions import ValidationError
-from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.viewsets import ModelViewSet
 
-from garage_api.models import Manufacturer, Car
-from garage_api.serializers import ManufacturerSerializer, CarSerializer
-
-
-@api_view(["GET", "POST"])
-def manufacturer_list_view(request):
-    if request.method == 'GET':
-        manufacturers = Manufacturer.objects.all()
-        serializer = ManufacturerSerializer(manufacturers, many=True)
-        return Response(serializer.data,status=status.HTTP_200_OK)
-
-    serializer = ManufacturerSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    serializer.save()
-    return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
-def manufacturer_detail_view(request, pk):
-    try:
-        manufacturer = Manufacturer.objects.get(pk=pk)
-    except Manufacturer.DoesNotExist as exc:
-        raise Http404 from exc
-
-    if request.method == 'GET':
-        serializer = ManufacturerSerializer(manufacturer)
-        return Response(serializer.data,status=status.HTTP_200_OK)
-
-    if request.method == 'PUT':
-        serializer = ManufacturerSerializer(manufacturer, data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-    if request.method == 'PATCH':
-        serializer = ManufacturerSerializer(manufacturer, data=request.data,partial=True)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-    if request.method == 'DELETE':
-        manufacturer.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-class CarListAPIView(APIView):
-    def apply_query_params(self,queryset,query_params):
-        year = query_params.get("year")
-        manufacturer_is = query_params.get("manufacturer_id")
-
-        if year is not None:
-            try:
-                queryset = int(year)
-            except (TypeError,ValueError) as exc:
-                raise ValidationError(f"Invalid year: {year}")
-
-        queryset = queryset.filter(year = year)
-
-        if manufacturer_is is not None:
-            try:
-                queryset = int(manufacturer_is)
-            except (TypeError,ValueError) as exc:
-                raise ValidationError(f"Invalid manufacturer id: {manufacturer_is}")
-
-        queryset = queryset.filter(manufacturer_id__in=manufacturer_is)
-
-        return queryset
-
-    def get(self, request):
-        cars = self.apply_query_params(Car.objects().all,request.query_params)
-        serializer = CarSerializer(cars,many=True)
-        return Response(serializer.data,status=status.HTTP_200_OK)
+from garage_api.mixin import ReadWriteSerializerMixin
+from garage_api.models import Manufacturer, Car, Part
+from garage_api.serializers import ManufacturerSerializer, CarSerializer, CarNestedReadSerializer, \
+    ManufacturerNestedReadSerializer, PartSerializer, PartWriteSerializer
 
 
-    def post(self,request):
-        serializer = CarSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+class ManufacturerListCreateAPIView(ReadWriteSerializerMixin, ListCreateAPIView):
+    permission_classes = [IsAuthenticated]
+    queryset = Manufacturer.objects.prefetch_related('cars', 'parts').all()
+    read_serializer = ManufacturerNestedReadSerializer
+    write_serializer = ManufacturerSerializer
 
-class CarDetailAPIView(APIView):
-    def get_object(self, pk):
-        try:
-            return Car.objects.get(pk=pk)
-        except Car.DoesNotExist as exc:
-            raise Http404 from exc
 
-    def get(self, request,pk):
-        car = self.get_object(pk)
-        serializer = CarSerializer(car)
-        return Response(serializer.data,status=status.HTTP_200_OK)
+class ManufacturerRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsAuthenticated]
+    queryset = Manufacturer.objects.all()
+    serializer_class = ManufacturerSerializer
 
-    def put(self, request, pk):
-        car = self.get_object(pk)
-        serializer = CarSerializer(car,data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK)
+class CarListCreateApiView(ReadWriteSerializerMixin, ListCreateAPIView):
+    # permission_classes = [IsAuthenticated]
+    queryset = Car.objects.select_related('manufacturer').prefetch_related('parts').all()
+    read_serializer = CarNestedReadSerializer
+    write_serializer = CarSerializer
+    filterset_fields = ['year', 'id']
+    ordering_fields = ['year']
 
-    def patch(self, request, pk):
-        car = self.get_object(pk)
-        serializer = CarSerializer(car, data=request.data,partial=True)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK)
 
-    def delete(self, request, pk):
-        self.get_object(pk).delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+class CarRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
+    queryset = Car.objects.all()
+    serializer_class = CarSerializer
 
+
+class PartModelViewSet(ReadWriteSerializerMixin, ModelViewSet):
+    permission_classes = [IsAuthenticated]
+    queryset = Part.objects.all()
+    read_serializer = PartSerializer
+    write_serializer = PartWriteSerializer
