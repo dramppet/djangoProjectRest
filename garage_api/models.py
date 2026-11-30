@@ -15,7 +15,6 @@ class TimeStampModelMixin(models.Model):
         auto_now=True
     )
 
-
 class Manufacturer(TimeStampModelMixin):
     name = models.CharField(
         max_length=100,
@@ -30,7 +29,6 @@ class Manufacturer(TimeStampModelMixin):
 
     def __str__(self):
         return self.name
-
 
 class Car(TimeStampModelMixin):
     model = models.CharField(
@@ -55,9 +53,6 @@ class Car(TimeStampModelMixin):
         on_delete=models.CASCADE,
         related_name='cars',
     )
-
-
-
 
 class Part(TimeStampModelMixin):
     name = models.CharField(
